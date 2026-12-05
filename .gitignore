@@ -1,0 +1,9 @@
+venv/
+pycache/
+*.pyc
+db.sqlite3
+.env
+.gradle/
+.idea/
+build/
+local.properties
