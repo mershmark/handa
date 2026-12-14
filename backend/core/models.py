@@ -26,12 +26,27 @@ class Profile(models.Model):
 
 
 class Job(models.Model):
+    # status flow: open -> accepted -> in_progress -> completed (or cancelled)
     title = models.CharField(max_length=200)
     description = models.TextField()
     category = models.ForeignKey(Category, on_delete=models.SET_NULL, null=True, blank=True)
     client = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='jobs')
+    provider = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='assigned_jobs')
+    agreed_price = models.PositiveIntegerField(null=True, blank=True)
     status = models.CharField(max_length=20, default='open')
     created_at = models.DateTimeField(auto_now_add=True)
 
     def __str__(self):
         return self.title
+
+
+class Offer(models.Model):
+    job = models.ForeignKey(Job, on_delete=models.CASCADE, related_name='offers')
+    provider = models.ForeignKey(User, on_delete=models.CASCADE, related_name='offers')
+    price = models.PositiveIntegerField()
+    message = models.TextField(blank=True)
+    status = models.CharField(max_length=20, default='pending')  # pending, accepted, rejected
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"{self.provider.username} -> {self.job.title} ({self.price})"

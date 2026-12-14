@@ -1,8 +1,14 @@
 from django.contrib import admin
-from .models import Category, Job, Profile
+from .models import Category, Job, Profile, Offer
 
 admin.site.register(Category)
-admin.site.register(Job)
+admin.site.register(Offer)
+
+
+@admin.register(Job)
+class JobAdmin(admin.ModelAdmin):
+    list_display = ['title', 'client', 'provider', 'status', 'agreed_price']
+    list_filter = ['status']
 
 
 @admin.register(Profile)

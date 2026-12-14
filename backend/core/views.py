@@ -1,13 +1,21 @@
 from django.contrib.auth import authenticate
+from django.db import transaction
+from django.db.models import Q
+from django.shortcuts import get_object_or_404
 from rest_framework import generics, status
 from rest_framework.authtoken.models import Token
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
-from .models import Job, Category, Profile
-from .serializers import (JobSerializer, CategorySerializer,
-                          RegisterSerializer, ProfileSerializer)
+from .models import Job, Category, Profile, Offer
+from .serializers import (JobSerializer, CategorySerializer, RegisterSerializer,
+                          ProfileSerializer, OfferSerializer, OfferInputSerializer)
+
+
+def role_of(user):
+    p = Profile.objects.filter(user=user).first()
+    return p.role if p else 'client'
 
 
 def user_data(user, token=None):
@@ -65,11 +73,17 @@ def my_profile(request):
 
 
 class JobListCreate(generics.ListCreateAPIView):
-    queryset = Job.objects.all().order_by('-created_at')
+    # Home shows only open jobs
+    queryset = Job.objects.filter(status='open').order_by('-created_at')
     serializer_class = JobSerializer
 
     def perform_create(self, serializer):
         serializer.save(client=self.request.user)
+
+
+class JobDetail(generics.RetrieveAPIView):
+    queryset = Job.objects.all()
+    serializer_class = JobSerializer
 
 
 class CategoryList(generics.ListAPIView):
@@ -87,3 +101,90 @@ class ProviderList(generics.ListAPIView):
         if cat:
             qs = qs.filter(category_id=cat)
         return qs.order_by('-is_verified', '-id')
+
+
+@api_view(['GET', 'POST'])
+def job_offers(request, pk):
+    job = get_object_or_404(Job, pk=pk)
+
+    if request.method == 'POST':
+        if role_of(request.user) != 'provider':
+            return Response({'detail': 'Only providers can send offers.'}, status=403)
+        if job.status != 'open':
+            return Response({'detail': 'This job is not open.'}, status=400)
+        if job.offers.filter(provider=request.user).exists():
+            return Response({'detail': 'You already sent an offer for this job.'}, status=400)
+        s = OfferInputSerializer(data=request.data)
+        s.is_valid(raise_exception=True)
+        offer = Offer.objects.create(
+            job=job,
+            provider=request.user,
+            price=s.validated_data['price'],
+            message=s.validated_data.get('message', ''),
+        )
+        return Response(OfferSerializer(offer).data, status=201)
+
+    # GET: the client sees all offers, a provider sees only his own
+    if job.client_id == request.user.id:
+        offers = job.offers.all()
+    else:
+        offers = job.offers.filter(provider=request.user)
+    offers = offers.select_related('provider').order_by('price')
+    return Response(OfferSerializer(offers, many=True).data)
+
+
+@api_view(['POST'])
+def accept_offer(request, pk):
+    offer = get_object_or_404(Offer, pk=pk)
+    job = offer.job
+    if job.client_id != request.user.id:
+        return Response({'detail': 'Only the job owner can accept an offer.'}, status=403)
+    if job.status != 'open':
+        return Response({'detail': 'This job is not open.'}, status=400)
+    with transaction.atomic():
+        offer.status = 'accepted'
+        offer.save()
+        job.offers.exclude(pk=offer.pk).update(status='rejected')
+        job.provider = offer.provider
+        job.agreed_price = offer.price
+        job.status = 'accepted'
+        job.save()
+    return Response(JobSerializer(job, context={'request': request}).data)
+
+
+@api_view(['POST'])
+def set_status(request, pk):
+    job = get_object_or_404(Job, pk=pk)
+    new = request.data.get('status')
+    uid = request.user.id
+    is_client = job.client_id == uid
+    is_provider = job.provider_id == uid
+
+    if new == 'in_progress':
+        if not is_provider or job.status != 'accepted':
+            return Response({'detail': 'Only the chosen provider can start an accepted job.'}, status=403)
+    elif new == 'completed':
+        if not (is_client or is_provider) or job.status != 'in_progress':
+            return Response({'detail': 'Only a job in progress can be completed.'}, status=403)
+    elif new == 'cancelled':
+        if not is_client or job.status not in ('open', 'accepted'):
+            return Response({'detail': 'Only the client can cancel an open or accepted job.'}, status=403)
+    else:
+        return Response({'detail': 'Wrong status.'}, status=400)
+
+    job.status = new
+    job.save()
+    return Response(JobSerializer(job, context={'request': request}).data)
+
+
+@api_view(['GET'])
+def my_orders(request):
+    user = request.user
+    if role_of(user) == 'provider':
+        jobs = Job.objects.filter(
+            Q(provider=user) | Q(offers__provider=user, status='open')
+        ).distinct()
+    else:
+        jobs = Job.objects.filter(client=user)
+    jobs = jobs.order_by('-created_at')
+    return Response(JobSerializer(jobs, many=True, context={'request': request}).data)

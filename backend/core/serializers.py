@@ -1,6 +1,6 @@
 from django.contrib.auth.models import User
 from rest_framework import serializers
-from .models import Job, Category, Profile
+from .models import Job, Category, Profile, Offer
 
 
 class CategorySerializer(serializers.ModelSerializer):
@@ -11,17 +11,50 @@ class CategorySerializer(serializers.ModelSerializer):
 
 class JobSerializer(serializers.ModelSerializer):
     client_name = serializers.SerializerMethodField()
+    provider_name = serializers.SerializerMethodField()
+    offers_count = serializers.SerializerMethodField()
+    is_mine = serializers.SerializerMethodField()
+    is_assigned_to_me = serializers.SerializerMethodField()
+    my_offer_status = serializers.SerializerMethodField()
 
     class Meta:
         model = Job
-        fields = ['id', 'title', 'description', 'category', 'status',
-                  'created_at', 'client', 'client_name']
-        read_only_fields = ['client', 'status', 'created_at']
+        fields = ['id', 'title', 'description', 'category', 'status', 'created_at',
+                  'client', 'client_name', 'provider', 'provider_name', 'agreed_price',
+                  'offers_count', 'is_mine', 'is_assigned_to_me', 'my_offer_status']
+        read_only_fields = ['client', 'status', 'created_at', 'provider', 'agreed_price']
+
+    def _user(self):
+        request = self.context.get('request')
+        return request.user if request else None
 
     def get_client_name(self, obj):
         if obj.client is None:
             return ''
         return obj.client.first_name or obj.client.username
+
+    def get_provider_name(self, obj):
+        if obj.provider is None:
+            return ''
+        return obj.provider.first_name or obj.provider.username
+
+    def get_offers_count(self, obj):
+        return obj.offers.count()
+
+    def get_is_mine(self, obj):
+        u = self._user()
+        return bool(u and obj.client_id == u.id)
+
+    def get_is_assigned_to_me(self, obj):
+        u = self._user()
+        return bool(u and obj.provider_id == u.id)
+
+    def get_my_offer_status(self, obj):
+        u = self._user()
+        if not u or not u.is_authenticated:
+            return None
+        o = obj.offers.filter(provider=u).first()
+        return o.status if o else None
 
 
 class RegisterSerializer(serializers.Serializer):
@@ -61,3 +94,26 @@ class ProfileSerializer(serializers.ModelSerializer):
 
     def get_category_name(self, obj):
         return obj.category.name if obj.category else ''
+
+
+class OfferSerializer(serializers.ModelSerializer):
+    provider_name = serializers.SerializerMethodField()
+    provider_verified = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Offer
+        fields = ['id', 'job', 'provider', 'provider_name', 'provider_verified',
+                  'price', 'message', 'status', 'created_at']
+        read_only_fields = fields
+
+    def get_provider_name(self, obj):
+        return obj.provider.first_name or obj.provider.username
+
+    def get_provider_verified(self, obj):
+        p = getattr(obj.provider, 'profile', None)
+        return bool(p and p.is_verified)
+
+
+class OfferInputSerializer(serializers.Serializer):
+    price = serializers.IntegerField(min_value=1)
+    message = serializers.CharField(required=False, allow_blank=True)
