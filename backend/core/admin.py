@@ -1,5 +1,5 @@
 from django.contrib import admin
-from .models import Category, Job, Profile, Offer
+from .models import Category, Job, Profile, Offer, Review
 
 admin.site.register(Category)
 admin.site.register(Offer)
@@ -16,3 +16,8 @@ class ProfileAdmin(admin.ModelAdmin):
     list_display = ['user', 'role', 'category', 'service_area', 'is_verified']
     list_editable = ['is_verified']
     list_filter = ['role', 'is_verified']
+
+
+@admin.register(Review)
+class ReviewAdmin(admin.ModelAdmin):
+    list_display = ['job', 'client', 'provider', 'rating', 'created_at']

@@ -1,6 +1,6 @@
 from django.contrib.auth import authenticate
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Avg, F, Q
 from django.shortcuts import get_object_or_404
 from rest_framework import generics, status
 from rest_framework.authtoken.models import Token
@@ -8,9 +8,10 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
-from .models import Job, Category, Profile, Offer
+from .models import Job, Category, Profile, Offer, Review
 from .serializers import (JobSerializer, CategorySerializer, RegisterSerializer,
-                          ProfileSerializer, OfferSerializer, OfferInputSerializer)
+                          ProfileSerializer, OfferSerializer, OfferInputSerializer,
+                          ReviewSerializer, ReviewInputSerializer)
 
 
 def role_of(user):
@@ -100,7 +101,8 @@ class ProviderList(generics.ListAPIView):
         cat = self.request.query_params.get('category')
         if cat:
             qs = qs.filter(category_id=cat)
-        return qs.order_by('-is_verified', '-id')
+        qs = qs.annotate(avg=Avg('user__reviews_received__rating'))
+        return qs.order_by('-is_verified', F('avg').desc(nulls_last=True), '-id')
 
 
 @api_view(['GET', 'POST'])
@@ -188,3 +190,30 @@ def my_orders(request):
         jobs = Job.objects.filter(client=user)
     jobs = jobs.order_by('-created_at')
     return Response(JobSerializer(jobs, many=True, context={'request': request}).data)
+
+
+@api_view(['POST'])
+def job_review(request, pk):
+    job = get_object_or_404(Job, pk=pk)
+    if job.client_id != request.user.id:
+        return Response({'detail': 'Only the client can review this job.'}, status=403)
+    if job.status != 'completed' or job.provider is None:
+        return Response({'detail': 'You can review only a completed job.'}, status=400)
+    if Review.objects.filter(job=job).exists():
+        return Response({'detail': 'You already reviewed this job.'}, status=400)
+    s = ReviewInputSerializer(data=request.data)
+    s.is_valid(raise_exception=True)
+    review = Review.objects.create(
+        job=job,
+        client=request.user,
+        provider=job.provider,
+        rating=s.validated_data['rating'],
+        comment=s.validated_data.get('comment', ''),
+    )
+    return Response(ReviewSerializer(review).data, status=201)
+
+
+@api_view(['GET'])
+def provider_reviews(request, user_id):
+    reviews = Review.objects.filter(provider_id=user_id).select_related('client', 'job').order_by('-created_at')
+    return Response(ReviewSerializer(reviews, many=True).data)

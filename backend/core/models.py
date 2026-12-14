@@ -50,3 +50,15 @@ class Offer(models.Model):
 
     def __str__(self):
         return f"{self.provider.username} -> {self.job.title} ({self.price})"
+
+
+class Review(models.Model):
+    job = models.OneToOneField(Job, on_delete=models.CASCADE, related_name='review')
+    client = models.ForeignKey(User, on_delete=models.CASCADE, related_name='reviews_written')
+    provider = models.ForeignKey(User, on_delete=models.CASCADE, related_name='reviews_received')
+    rating = models.PositiveSmallIntegerField()  # 1 to 5
+    comment = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"{self.rating} stars for {self.provider.username}"

@@ -1,6 +1,7 @@
 from django.contrib.auth.models import User
+from django.db.models import Avg
 from rest_framework import serializers
-from .models import Job, Category, Profile, Offer
+from .models import Job, Category, Profile, Offer, Review
 
 
 class CategorySerializer(serializers.ModelSerializer):
@@ -16,12 +17,16 @@ class JobSerializer(serializers.ModelSerializer):
     is_mine = serializers.SerializerMethodField()
     is_assigned_to_me = serializers.SerializerMethodField()
     my_offer_status = serializers.SerializerMethodField()
+    reviewed = serializers.SerializerMethodField()
+    review_rating = serializers.SerializerMethodField()
+    review_comment = serializers.SerializerMethodField()
 
     class Meta:
         model = Job
         fields = ['id', 'title', 'description', 'category', 'status', 'created_at',
                   'client', 'client_name', 'provider', 'provider_name', 'agreed_price',
-                  'offers_count', 'is_mine', 'is_assigned_to_me', 'my_offer_status']
+                  'offers_count', 'is_mine', 'is_assigned_to_me', 'my_offer_status',
+                  'reviewed', 'review_rating', 'review_comment']
         read_only_fields = ['client', 'status', 'created_at', 'provider', 'agreed_price']
 
     def _user(self):
@@ -56,6 +61,17 @@ class JobSerializer(serializers.ModelSerializer):
         o = obj.offers.filter(provider=u).first()
         return o.status if o else None
 
+    def get_reviewed(self, obj):
+        return Review.objects.filter(job=obj).exists()
+
+    def get_review_rating(self, obj):
+        r = Review.objects.filter(job=obj).first()
+        return r.rating if r else None
+
+    def get_review_comment(self, obj):
+        r = Review.objects.filter(job=obj).first()
+        return r.comment if r else None 
+
 
 class RegisterSerializer(serializers.Serializer):
     username = serializers.CharField(max_length=150)
@@ -82,18 +98,28 @@ class RegisterSerializer(serializers.Serializer):
 class ProfileSerializer(serializers.ModelSerializer):
     name = serializers.SerializerMethodField()
     category_name = serializers.SerializerMethodField()
+    avg_rating = serializers.SerializerMethodField()
+    reviews_count = serializers.SerializerMethodField()
 
     class Meta:
         model = Profile
-        fields = ['id', 'name', 'role', 'phone', 'bio', 'skills', 'service_area',
-                  'category', 'category_name', 'experience_years', 'is_verified']
-        read_only_fields = ['id', 'role', 'is_verified']
+        fields = ['id', 'user', 'name', 'role', 'phone', 'bio', 'skills', 'service_area',
+                  'category', 'category_name', 'experience_years', 'is_verified',
+                  'avg_rating', 'reviews_count']
+        read_only_fields = ['id', 'user', 'role', 'is_verified']
 
     def get_name(self, obj):
         return obj.user.first_name or obj.user.username
 
     def get_category_name(self, obj):
         return obj.category.name if obj.category else ''
+
+    def get_avg_rating(self, obj):
+        avg = Review.objects.filter(provider=obj.user).aggregate(a=Avg('rating'))['a']
+        return round(avg, 1) if avg else 0.0
+
+    def get_reviews_count(self, obj):
+        return Review.objects.filter(provider=obj.user).count()
 
 
 class OfferSerializer(serializers.ModelSerializer):
@@ -117,3 +143,26 @@ class OfferSerializer(serializers.ModelSerializer):
 class OfferInputSerializer(serializers.Serializer):
     price = serializers.IntegerField(min_value=1)
     message = serializers.CharField(required=False, allow_blank=True)
+
+
+class ReviewSerializer(serializers.ModelSerializer):
+    client_name = serializers.SerializerMethodField()
+    job_title = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Review
+        fields = ['id', 'job', 'job_title', 'client_name', 'rating', 'comment', 'created_at']
+        read_only_fields = fields
+
+    def get_client_name(self, obj):
+        return obj.client.first_name or obj.client.username
+
+    def get_job_title(self, obj):
+        return obj.job.title
+
+
+class ReviewInputSerializer(serializers.Serializer):
+    rating = serializers.IntegerField(min_value=1, max_value=5)
+    comment = serializers.CharField(required=False, allow_blank=True)
+
+ 
