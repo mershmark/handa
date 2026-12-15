@@ -1,8 +1,7 @@
 from django.contrib.auth.models import User
 from django.db.models import Avg
 from rest_framework import serializers
-from .models import Job, Category, Profile, Offer, Review
-
+from .models import Job, Category, Profile, Offer, Review, Message
 
 class CategorySerializer(serializers.ModelSerializer):
     class Meta:
@@ -164,5 +163,22 @@ class ReviewSerializer(serializers.ModelSerializer):
 class ReviewInputSerializer(serializers.Serializer):
     rating = serializers.IntegerField(min_value=1, max_value=5)
     comment = serializers.CharField(required=False, allow_blank=True)
+
+
+class MessageSerializer(serializers.ModelSerializer):
+    sender_name = serializers.SerializerMethodField()
+    mine = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Message
+        fields = ['id', 'job', 'sender', 'sender_name', 'text', 'created_at', 'mine']
+        read_only_fields = fields
+
+    def get_sender_name(self, obj):
+        return obj.sender.first_name or obj.sender.username
+
+    def get_mine(self, obj):
+        request = self.context.get('request')
+        return bool(request and obj.sender_id == request.user.id)
 
  

@@ -1,7 +1,8 @@
 from django.urls import path
 from .views import (JobListCreate, JobDetail, CategoryList, register, login, me,
                     my_profile, ProviderList, job_offers, accept_offer,
-                    set_status, my_orders, job_review, provider_reviews)
+                    set_status, my_orders, job_review, provider_reviews,
+                    job_messages, my_chats)
 
 urlpatterns = [
     path('jobs/', JobListCreate.as_view()),
@@ -18,4 +19,6 @@ urlpatterns = [
     path('profile/', my_profile),
     path('providers/', ProviderList.as_view()),
     path('providers/<int:user_id>/reviews/', provider_reviews),
+        path('jobs/<int:pk>/messages/', job_messages),
+    path('chats/', my_chats),
 ]

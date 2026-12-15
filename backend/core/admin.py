@@ -1,5 +1,5 @@
 from django.contrib import admin
-from .models import Category, Job, Profile, Offer, Review
+from .models import Category, Job, Profile, Offer, Review, Message
 
 admin.site.register(Category)
 admin.site.register(Offer)
@@ -21,3 +21,5 @@ class ProfileAdmin(admin.ModelAdmin):
 @admin.register(Review)
 class ReviewAdmin(admin.ModelAdmin):
     list_display = ['job', 'client', 'provider', 'rating', 'created_at']
+
+    admin.site.register(Message)

@@ -8,10 +8,10 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
-from .models import Job, Category, Profile, Offer, Review
+from .models import Job, Category, Profile, Offer, Review, Message
 from .serializers import (JobSerializer, CategorySerializer, RegisterSerializer,
                           ProfileSerializer, OfferSerializer, OfferInputSerializer,
-                          ReviewSerializer, ReviewInputSerializer)
+                          ReviewSerializer, ReviewInputSerializer, MessageSerializer)
 
 
 def role_of(user):
@@ -217,3 +217,47 @@ def job_review(request, pk):
 def provider_reviews(request, user_id):
     reviews = Review.objects.filter(provider_id=user_id).select_related('client', 'job').order_by('-created_at')
     return Response(ReviewSerializer(reviews, many=True).data)
+
+
+
+
+def can_chat(user, job):
+    return job.provider_id is not None and user.id in (job.client_id, job.provider_id)
+
+
+@api_view(['GET', 'POST'])
+def job_messages(request, pk):
+    job = get_object_or_404(Job, pk=pk)
+    if not can_chat(request.user, job):
+        return Response({'detail': 'Chat is open only for the client and the chosen provider.'}, status=403)
+
+    if request.method == 'POST':
+        text = str(request.data.get('text', '')).strip()
+        if not text:
+            return Response({'detail': 'Message is empty.'}, status=400)
+        m = Message.objects.create(job=job, sender=request.user, text=text)
+        return Response(MessageSerializer(m, context={'request': request}).data, status=201)
+
+    msgs = job.messages.select_related('sender')
+    return Response(MessageSerializer(msgs, many=True, context={'request': request}).data)
+
+
+@api_view(['GET'])
+def my_chats(request):
+    user = request.user
+    jobs = Job.objects.filter(
+        Q(client=user) | Q(provider=user), provider__isnull=False
+    ).select_related('client', 'provider')
+    result = []
+    for j in jobs:
+        last = j.messages.order_by('-created_at').first()
+        other = j.provider if j.client_id == user.id else j.client
+        result.append({
+            'job_id': j.id,
+            'job_title': j.title,
+            'other_name': (other.first_name or other.username) if other else '',
+            'last_text': last.text if last else '',
+            'last_time': last.created_at.isoformat() if last else j.created_at.isoformat(),
+        })
+    result.sort(key=lambda r: r['last_time'], reverse=True)
+    return Response(result)
