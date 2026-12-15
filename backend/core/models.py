@@ -20,6 +20,7 @@ class Profile(models.Model):
     category = models.ForeignKey(Category, on_delete=models.SET_NULL, null=True, blank=True, related_name='providers')
     experience_years = models.PositiveIntegerField(default=0)
     is_verified = models.BooleanField(default=False)
+    photo = models.ImageField(upload_to='photos/', null=True, blank=True)
 
     def __str__(self):
         return f"{self.user.username} ({self.role})"

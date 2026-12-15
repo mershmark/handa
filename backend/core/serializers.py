@@ -101,12 +101,13 @@ class ProfileSerializer(serializers.ModelSerializer):
     category_name = serializers.SerializerMethodField()
     avg_rating = serializers.SerializerMethodField()
     reviews_count = serializers.SerializerMethodField()
+    photo_url = serializers.SerializerMethodField()
 
     class Meta:
         model = Profile
         fields = ['id', 'user', 'name', 'role', 'phone', 'bio', 'skills', 'service_area',
                   'category', 'category_name', 'experience_years', 'is_verified',
-                  'avg_rating', 'reviews_count']
+                  'avg_rating', 'reviews_count', 'photo_url']
         read_only_fields = ['id', 'user', 'role', 'is_verified']
 
     def get_name(self, obj):
@@ -121,6 +122,9 @@ class ProfileSerializer(serializers.ModelSerializer):
 
     def get_reviews_count(self, obj):
         return Review.objects.filter(provider=obj.user).count()
+
+    def get_photo_url(self, obj):
+        return obj.photo.url if obj.photo else None
 
 
 class OfferSerializer(serializers.ModelSerializer):

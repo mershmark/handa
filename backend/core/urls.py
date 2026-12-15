@@ -4,6 +4,7 @@ from .views import (JobListCreate, JobDetail, CategoryList, register, login, me,
                     set_status, my_orders, job_review, provider_reviews,
                     job_messages, my_chats, job_matches,
                     notifications, unread_count, mark_read)
+from .photo_views import upload_photo
 
 urlpatterns = [
     path('jobs/', JobListCreate.as_view()),
@@ -26,4 +27,5 @@ urlpatterns = [
     path('notifications/', notifications),
     path('notifications/unread/', unread_count),
     path('notifications/read/', mark_read),
+        path('profile/photo/', upload_photo),
 ]
