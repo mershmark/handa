@@ -1,7 +1,8 @@
 from django.contrib.auth.models import User
 from django.db.models import Avg
 from rest_framework import serializers
-from .models import Job, Category, Profile, Offer, Review, Message
+from .models import Job, Category, Profile, Offer, Review, Message, Notification
+
 
 class CategorySerializer(serializers.ModelSerializer):
     class Meta:
@@ -24,6 +25,7 @@ class JobSerializer(serializers.ModelSerializer):
         model = Job
         fields = ['id', 'title', 'description', 'category', 'status', 'created_at',
                   'client', 'client_name', 'provider', 'provider_name', 'agreed_price',
+                  'budget_min', 'budget_max', 'location',
                   'offers_count', 'is_mine', 'is_assigned_to_me', 'my_offer_status',
                   'reviewed', 'review_rating', 'review_comment']
         read_only_fields = ['client', 'status', 'created_at', 'provider', 'agreed_price']
@@ -69,7 +71,7 @@ class JobSerializer(serializers.ModelSerializer):
 
     def get_review_comment(self, obj):
         r = Review.objects.filter(job=obj).first()
-        return r.comment if r else None 
+        return r.comment if r else None
 
 
 class RegisterSerializer(serializers.Serializer):
@@ -181,4 +183,9 @@ class MessageSerializer(serializers.ModelSerializer):
         request = self.context.get('request')
         return bool(request and obj.sender_id == request.user.id)
 
- 
+
+class NotificationSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Notification
+        fields = ['id', 'text', 'job', 'is_read', 'created_at']
+        read_only_fields = fields

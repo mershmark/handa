@@ -33,6 +33,9 @@ class Job(models.Model):
     client = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='jobs')
     provider = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='assigned_jobs')
     agreed_price = models.PositiveIntegerField(null=True, blank=True)
+    budget_min = models.PositiveIntegerField(null=True, blank=True)
+    budget_max = models.PositiveIntegerField(null=True, blank=True)
+    location = models.CharField(max_length=150, blank=True)
     status = models.CharField(max_length=20, default='open')
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -63,6 +66,7 @@ class Review(models.Model):
     def __str__(self):
         return f"{self.rating} stars for {self.provider.username}"
 
+
 class Message(models.Model):
     job = models.ForeignKey(Job, on_delete=models.CASCADE, related_name='messages')
     sender = models.ForeignKey(User, on_delete=models.CASCADE, related_name='sent_messages')
@@ -74,3 +78,14 @@ class Message(models.Model):
 
     def __str__(self):
         return f"{self.sender.username}: {self.text[:30]}"
+
+
+class Notification(models.Model):
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='notifications')
+    text = models.CharField(max_length=300)
+    job = models.ForeignKey(Job, on_delete=models.CASCADE, null=True, blank=True)
+    is_read = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"{self.user.username}: {self.text[:40]}"

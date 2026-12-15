@@ -8,15 +8,25 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
-from .models import Job, Category, Profile, Offer, Review, Message
+from .models import Job, Category, Profile, Offer, Review, Message, Notification
 from .serializers import (JobSerializer, CategorySerializer, RegisterSerializer,
                           ProfileSerializer, OfferSerializer, OfferInputSerializer,
-                          ReviewSerializer, ReviewInputSerializer, MessageSerializer)
+                          ReviewSerializer, ReviewInputSerializer, MessageSerializer,
+                          NotificationSerializer)
 
 
 def role_of(user):
     p = Profile.objects.filter(user=user).first()
     return p.role if p else 'client'
+
+
+def display(user):
+    return user.first_name or user.username
+
+
+def notify(user, text, job=None):
+    if user is not None:
+        Notification.objects.create(user=user, text=text[:300], job=job)
 
 
 def user_data(user, token=None):
@@ -124,6 +134,8 @@ def job_offers(request, pk):
             price=s.validated_data['price'],
             message=s.validated_data.get('message', ''),
         )
+        notify(job.client,
+               f'New offer of {offer.price} ETB from {display(request.user)} on "{job.title}"', job)
         return Response(OfferSerializer(offer).data, status=201)
 
     # GET: the client sees all offers, a provider sees only his own
@@ -143,6 +155,7 @@ def accept_offer(request, pk):
         return Response({'detail': 'Only the job owner can accept an offer.'}, status=403)
     if job.status != 'open':
         return Response({'detail': 'This job is not open.'}, status=400)
+    others = list(job.offers.exclude(pk=offer.pk).select_related('provider'))
     with transaction.atomic():
         offer.status = 'accepted'
         offer.save()
@@ -151,6 +164,9 @@ def accept_offer(request, pk):
         job.agreed_price = offer.price
         job.status = 'accepted'
         job.save()
+    notify(offer.provider, f'Your offer was accepted for "{job.title}"', job)
+    for o in others:
+        notify(o.provider, f'Another provider was chosen for "{job.title}"', job)
     return Response(JobSerializer(job, context={'request': request}).data)
 
 
@@ -176,6 +192,14 @@ def set_status(request, pk):
 
     job.status = new
     job.save()
+
+    other = job.provider if is_client else job.client
+    if new == 'in_progress':
+        notify(job.client, f'{display(request.user)} started the work on "{job.title}"', job)
+    elif new == 'completed':
+        notify(other, f'"{job.title}" was marked as completed', job)
+    elif new == 'cancelled':
+        notify(job.provider, f'"{job.title}" was cancelled by the client', job)
     return Response(JobSerializer(job, context={'request': request}).data)
 
 
@@ -210,6 +234,7 @@ def job_review(request, pk):
         rating=s.validated_data['rating'],
         comment=s.validated_data.get('comment', ''),
     )
+    notify(job.provider, f'{display(request.user)} rated you {review.rating} stars for "{job.title}"', job)
     return Response(ReviewSerializer(review).data, status=201)
 
 
@@ -217,8 +242,6 @@ def job_review(request, pk):
 def provider_reviews(request, user_id):
     reviews = Review.objects.filter(provider_id=user_id).select_related('client', 'job').order_by('-created_at')
     return Response(ReviewSerializer(reviews, many=True).data)
-
-
 
 
 def can_chat(user, job):
@@ -236,6 +259,8 @@ def job_messages(request, pk):
         if not text:
             return Response({'detail': 'Message is empty.'}, status=400)
         m = Message.objects.create(job=job, sender=request.user, text=text)
+        other = job.provider if job.client_id == request.user.id else job.client
+        notify(other, f'New message from {display(request.user)}: {text[:60]}', job)
         return Response(MessageSerializer(m, context={'request': request}).data, status=201)
 
     msgs = job.messages.select_related('sender')
@@ -261,3 +286,46 @@ def my_chats(request):
         })
     result.sort(key=lambda r: r['last_time'], reverse=True)
     return Response(result)
+
+
+@api_view(['GET'])
+def job_matches(request, pk):
+    job = get_object_or_404(Job, pk=pk)
+    if job.client_id != request.user.id:
+        return Response({'detail': 'Only the job owner can see matches.'}, status=403)
+    try:
+        from .ai import rank_providers
+        profiles = list(
+            Profile.objects.filter(role='provider')
+            .select_related('user', 'category')
+            .annotate(avg=Avg('user__reviews_received__rating'))
+        )
+        ranked = rank_providers(f"{job.title}. {job.description}", profiles, job.category_id)
+    except Exception as e:
+        return Response({'detail': f'AI service error: {e}'}, status=503)
+
+    data = []
+    for p, score, sim in ranked:
+        d = ProfileSerializer(p).data
+        d['score'] = round(score, 3)
+        d['similarity'] = round(sim, 3)
+        data.append(d)
+    return Response(data)
+
+
+@api_view(['GET'])
+def notifications(request):
+    qs = Notification.objects.filter(user=request.user).order_by('-created_at')[:50]
+    return Response(NotificationSerializer(qs, many=True).data)
+
+
+@api_view(['GET'])
+def unread_count(request):
+    n = Notification.objects.filter(user=request.user, is_read=False).count()
+    return Response({'count': n})
+
+
+@api_view(['POST'])
+def mark_read(request):
+    Notification.objects.filter(user=request.user, is_read=False).update(is_read=True)
+    return Response({'ok': True})
